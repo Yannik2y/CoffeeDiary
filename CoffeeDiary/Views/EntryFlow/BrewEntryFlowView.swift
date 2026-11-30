@@ -336,75 +336,52 @@ struct BrewEntryFlowView: View {
                         .accessibilityLabel("Flow settings".localized)
                     }
                 }
-                .sheet(isPresented: $showingConfig) {
-                    FlowConfigurationView(flowType: flow)
-                }
-                .sheet(isPresented: $showingNewBean) {
-                    BeanFormView { bean in
-                        modelContext.insert(bean)
-                        ErrorHandler.save(modelContext, errorMessage: "Failed to save bean. Please try again.".localized) {
-                            selectedBean = bean
-                        }
-                    }
-                }
-                .sheet(isPresented: $showingNewGrinder) {
-                    GrinderFormView { grinder in
-                        modelContext.insert(grinder)
-                        ErrorHandler.save(modelContext, errorMessage: "Failed to save grinder. Please try again.".localized) {
-                            selectedGrinder = grinder
-                        }
-                    }
-                }
-                .sheet(isPresented: $showingNewMachine) {
-                    MachineFormView { machine in
-                        modelContext.insert(machine)
-                        ErrorHandler.save(modelContext, errorMessage: "Failed to save machine. Please try again.".localized) {
-                            selectedMachine = machine
-                        }
-                    }
-                }
-                .sheet(isPresented: $showingBrewerForm) {
-                    BrewerFormView { brewer in
-                        modelContext.insert(brewer)
-                        ErrorHandler.save(modelContext, errorMessage: "Failed to save brewer. Please try again.".localized) {
-                            selectedBrewer = brewer
-                        }
-                    }
-                }
-                .onChange(of: showingConfig) { _, isShowing in
-                    if !isShowing {
-                        flowConfig = FlowConfiguration.load()
-                        clampStepIndex()
-                    }
-                }
-                .errorAlert()
-                .onAppear {
-                    if let draft = BrewFlowDraftStore.load(flow) {
-                        pendingDraft = draft
-                        showingResumePrompt = true
-                    } else {
-                        loadLastEntryDefaults()
-                    }
-                }
-                .onChange(of: shotType) { oldValue, newValue in
-                    if flow == .espresso && oldValue != newValue && !isRestoringDraft {
-                        loadDefaultsForShotType(newValue)
-                    }
-                }
-                .onChange(of: draftAutosaveToken) { _, _ in
-                    persistDraftIfNeeded()
-                }
-                .onReceive(weatherViewModel.$snapshot) { snapshot in
-                    weatherSnapshot = snapshot
-                }
-                .onDisappear {
-                    if isTiming, let start = timerStartDate {
-                        brewTimeSeconds = max(0, Int(Date().timeIntervalSince(start)))
-                        isTiming = false
-                        timerStartDate = nil
-                    }
-                    persistDraftIfNeeded()
-                }
+                .modifier(
+                    BrewFlowDraftChrome(
+                        flow: flow,
+                        showingConfig: $showingConfig,
+                        showingNewBean: $showingNewBean,
+                        showingNewGrinder: $showingNewGrinder,
+                        showingNewMachine: $showingNewMachine,
+                        showingBrewerForm: $showingBrewerForm,
+                        selectedBean: $selectedBean,
+                        selectedGrinder: $selectedGrinder,
+                        selectedMachine: $selectedMachine,
+                        selectedBrewer: $selectedBrewer,
+                        shotType: $shotType,
+                        isRestoringDraft: isRestoringDraft,
+                        onConfigDismissed: {
+                            flowConfig = FlowConfiguration.load()
+                            clampStepIndex()
+                        },
+                        onAppearFlow: {
+                            if let draft = BrewFlowDraftStore.load(flow) {
+                                pendingDraft = draft
+                                showingResumePrompt = true
+                            } else {
+                                loadLastEntryDefaults()
+                            }
+                        },
+                        onShotTypeChange: { oldValue, newValue in
+                            if flow == .espresso && oldValue != newValue && !isRestoringDraft {
+                                loadDefaultsForShotType(newValue)
+                            }
+                        },
+                        onStepIndexChange: persistDraftIfNeeded,
+                        onWeatherSnapshot: { weatherSnapshot = $0 },
+                        onDisappearFlow: {
+                            if isTiming, let start = timerStartDate {
+                                brewTimeSeconds = max(0, Int(Date().timeIntervalSince(start)))
+                                isTiming = false
+                                timerStartDate = nil
+                            }
+                            persistDraftIfNeeded()
+                        },
+                        weatherViewModel: weatherViewModel,
+                        stepIndex: $stepIndex,
+                        modelContext: modelContext
+                    )
+                )
         }
     }
 
@@ -413,63 +390,40 @@ struct BrewEntryFlowView: View {
         VStack(spacing: 16) {
             progressHeader
             ScrollView {
-                Group {
-                    if let currentStep = safeCurrentStep {
-                        switch currentStep {
-                        case .shotType: questionShotType
-                        case .grinderSetting: questionGrinder
-                        case .grinderTimer: questionGrinderTimer
-                        case .dose: questionDose
-                        case .yield: questionYield
-                        case .time: questionTime
-                        case .preInfusionTime: questionPreInfusionTime
-                        case .brewPressure: questionBrewPressure
-                        case .brewerSelection: questionBrewer
-                        case .bloom: questionBloom
-                        case .totalWater: questionTotalWater
-                        case .waterTemp: questionWaterTemp
-                        case .gear: questionGear
-                        case .notes: questionNotes
-                        case .rating: questionRating
-                        case .weather: questionWeather
-                        case .review: reviewView
-                        }
-                    } else {
-                        reviewView
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .animation(.easeInOut, value: stepIndex)
+                stepQuestion
+                    .frame(maxWidth: .infinity)
+                    .animation(.easeInOut, value: stepIndex)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .scrollDismissesKeyboard(.interactively)
         }
     }
 
-    /// Deterministic snapshot of fields that belong in the draft (for a single `onChange`).
-    private var draftAutosaveToken: String {
-        [
-            "\(stepIndex)",
-            "\(shotType.rawValue)",
-            String(grinderSetting),
-            String(doseGrams),
-            String(yieldGrams),
-            "\(brewTimeSeconds)",
-            String(grinderTimerSeconds),
-            notes,
-            "\(rating)",
-            selectedBean?.id.uuidString ?? "",
-            selectedGrinder?.id.uuidString ?? "",
-            selectedMachine?.id.uuidString ?? "",
-            selectedBrewer?.id.uuidString ?? "",
-            String(bloomWaterGrams),
-            "\(bloomTimeSeconds)",
-            String(totalWaterGrams),
-            String(waterTemperatureCelsius),
-            "\(preInfusionTimeSeconds)",
-            String(brewPressureBar),
-            weatherSnapshot?.timestamp.timeIntervalSince1970.description ?? ""
-        ].joined(separator: "|")
+    @ViewBuilder
+    private var stepQuestion: some View {
+        if let currentStep = safeCurrentStep {
+            switch currentStep {
+            case .shotType: questionShotType
+            case .grinderSetting: questionGrinder
+            case .grinderTimer: questionGrinderTimer
+            case .dose: questionDose
+            case .yield: questionYield
+            case .time: questionTime
+            case .preInfusionTime: questionPreInfusionTime
+            case .brewPressure: questionBrewPressure
+            case .brewerSelection: questionBrewer
+            case .bloom: questionBloom
+            case .totalWater: questionTotalWater
+            case .waterTemp: questionWaterTemp
+            case .gear: questionGear
+            case .notes: questionNotes
+            case .rating: questionRating
+            case .weather: questionWeather
+            case .review: reviewView
+            }
+        } else {
+            reviewView
+        }
     }
 
     // MARK: - Draft persistence
