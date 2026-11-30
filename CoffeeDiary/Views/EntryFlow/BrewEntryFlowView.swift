@@ -246,88 +246,7 @@ struct BrewEntryFlowView: View {
     }
     
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 16) {
-                progressHeader
-                ScrollView {
-                    Group {
-                        if let currentStep = safeCurrentStep {
-                            switch currentStep {
-                            case .shotType: questionShotType
-                            case .grinderSetting: questionGrinder
-                            case .grinderTimer: questionGrinderTimer
-                            case .dose: questionDose
-                            case .yield: questionYield
-                            case .time: questionTime
-                            case .preInfusionTime: questionPreInfusionTime
-                            case .brewPressure: questionBrewPressure
-                            case .brewerSelection: questionBrewer
-                            case .bloom: questionBloom
-                            case .totalWater: questionTotalWater
-                            case .waterTemp: questionWaterTemp
-                            case .gear: questionGear
-                            case .notes: questionNotes
-                            case .rating: questionRating
-                            case .weather: questionWeather
-                            case .review: reviewView
-                            }
-                        } else {
-                            reviewView
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .animation(.easeInOut, value: stepIndex)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .scrollDismissesKeyboard(.interactively)
-            }
-            .padding()
-            .background(AppTheme.subtleBackground)
-            .safeAreaInset(edge: .bottom) {
-                if !isKeyboardVisible {
-                    controls
-                        .padding(.horizontal)
-                        .padding(.top, 8)
-                        .padding(.bottom, 4)
-                        .background(AppTheme.subtleBackground.ignoresSafeArea(edges: .bottom))
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .duoFoldSafeBottomInset()
-            .duoWideContentPadding()
-            .animation(.easeInOut(duration: 0.2), value: isKeyboardVisible)
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                isKeyboardVisible = true
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                isKeyboardVisible = false
-            }
-            .navigationTitle(flow.title)
-            // Outside taps dismiss the sheet but the draft is persisted (see onDisappear).
-            .interactiveDismissDisabled(false)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(hasProgress ? "Close".localized : "Cancel".localized) {
-                        closePreservingDraft()
-                    }
-                }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    if hasProgress || BrewFlowDraftStore.hasDraft(flow) {
-                        Button(role: .destructive) {
-                            showingDiscardDraftConfirmation = true
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .accessibilityLabel("Discard Draft".localized)
-                    }
-                    Button {
-                        showingConfig = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("Flow settings".localized)
-                }
-            }
+        flowNavigation
             .confirmationDialog(
                 "Continue unfinished entry?".localized,
                 isPresented: $showingResumePrompt,
@@ -365,94 +284,192 @@ struct BrewEntryFlowView: View {
             } message: {
                 Text("Your progress in this flow will be lost.".localized)
             }
-            .sheet(isPresented: $showingConfig) {
-                FlowConfigurationView(flowType: flow)
-            }
-            .sheet(isPresented: $showingNewBean) {
-                BeanFormView { bean in
-                    modelContext.insert(bean)
-                    ErrorHandler.save(modelContext, errorMessage: "Failed to save bean. Please try again.".localized) {
-                        selectedBean = bean
+    }
+
+    @ViewBuilder
+    private var flowNavigation: some View {
+        NavigationStack {
+            flowStepContent
+                .padding()
+                .background(AppTheme.subtleBackground)
+                .safeAreaInset(edge: .bottom) {
+                    if !isKeyboardVisible {
+                        controls
+                            .padding(.horizontal)
+                            .padding(.top, 8)
+                            .padding(.bottom, 4)
+                            .background(AppTheme.subtleBackground.ignoresSafeArea(edges: .bottom))
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-            }
-            .sheet(isPresented: $showingNewGrinder) {
-                GrinderFormView { grinder in
-                    modelContext.insert(grinder)
-                    ErrorHandler.save(modelContext, errorMessage: "Failed to save grinder. Please try again.".localized) {
-                        selectedGrinder = grinder
+                .duoFoldSafeBottomInset()
+                .duoWideContentPadding()
+                .animation(.easeInOut(duration: 0.2), value: isKeyboardVisible)
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                    isKeyboardVisible = true
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                    isKeyboardVisible = false
+                }
+                .navigationTitle(flow.title)
+                .interactiveDismissDisabled(false)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(hasProgress ? "Close".localized : "Cancel".localized) {
+                            closePreservingDraft()
+                        }
+                    }
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        if hasProgress || BrewFlowDraftStore.hasDraft(flow) {
+                            Button(role: .destructive) {
+                                showingDiscardDraftConfirmation = true
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .accessibilityLabel("Discard Draft".localized)
+                        }
+                        Button {
+                            showingConfig = true
+                        } label: {
+                            Image(systemName: "gearshape")
+                        }
+                        .accessibilityLabel("Flow settings".localized)
                     }
                 }
-            }
-            .sheet(isPresented: $showingNewMachine) {
-                MachineFormView { machine in
-                    modelContext.insert(machine)
-                    ErrorHandler.save(modelContext, errorMessage: "Failed to save machine. Please try again.".localized) {
-                        selectedMachine = machine
+                .sheet(isPresented: $showingConfig) {
+                    FlowConfigurationView(flowType: flow)
+                }
+                .sheet(isPresented: $showingNewBean) {
+                    BeanFormView { bean in
+                        modelContext.insert(bean)
+                        ErrorHandler.save(modelContext, errorMessage: "Failed to save bean. Please try again.".localized) {
+                            selectedBean = bean
+                        }
                     }
                 }
-            }
-            .sheet(isPresented: $showingBrewerForm) {
-                BrewerFormView { brewer in
-                    modelContext.insert(brewer)
-                    ErrorHandler.save(modelContext, errorMessage: "Failed to save brewer. Please try again.".localized) {
-                        selectedBrewer = brewer
+                .sheet(isPresented: $showingNewGrinder) {
+                    GrinderFormView { grinder in
+                        modelContext.insert(grinder)
+                        ErrorHandler.save(modelContext, errorMessage: "Failed to save grinder. Please try again.".localized) {
+                            selectedGrinder = grinder
+                        }
                     }
                 }
-            }
-            .onChange(of: showingConfig) { _, isShowing in
-                if !isShowing {
-                    flowConfig = FlowConfiguration.load()
-                    clampStepIndex()
+                .sheet(isPresented: $showingNewMachine) {
+                    MachineFormView { machine in
+                        modelContext.insert(machine)
+                        ErrorHandler.save(modelContext, errorMessage: "Failed to save machine. Please try again.".localized) {
+                            selectedMachine = machine
+                        }
+                    }
                 }
-            }
-            .errorAlert()
-            .onAppear {
-                if let draft = BrewFlowDraftStore.load(flow) {
-                    pendingDraft = draft
-                    showingResumePrompt = true
-                } else {
-                    loadLastEntryDefaults()
+                .sheet(isPresented: $showingBrewerForm) {
+                    BrewerFormView { brewer in
+                        modelContext.insert(brewer)
+                        ErrorHandler.save(modelContext, errorMessage: "Failed to save brewer. Please try again.".localized) {
+                            selectedBrewer = brewer
+                        }
+                    }
                 }
-            }
-            .onChange(of: shotType) { oldValue, newValue in
-                // When shot type changes, load defaults for the new shot type
-                if flow == .espresso && oldValue != newValue && !isRestoringDraft {
-                    loadDefaultsForShotType(newValue)
+                .onChange(of: showingConfig) { _, isShowing in
+                    if !isShowing {
+                        flowConfig = FlowConfiguration.load()
+                        clampStepIndex()
+                    }
                 }
-                persistDraftIfNeeded()
-            }
-            .onChange(of: stepIndex) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: grinderSetting) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: doseGrams) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: yieldGrams) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: brewTimeSeconds) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: grinderTimerSeconds) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: notes) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: rating) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: selectedBean?.id) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: selectedGrinder?.id) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: selectedMachine?.id) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: selectedBrewer?.id) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: bloomWaterGrams) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: bloomTimeSeconds) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: totalWaterGrams) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: waterTemperatureCelsius) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: preInfusionTimeSeconds) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: brewPressureBar) { _, _ in persistDraftIfNeeded() }
-            .onChange(of: weatherSnapshot?.timestamp) { _, _ in persistDraftIfNeeded() }
-            .onReceive(weatherViewModel.$snapshot) { snapshot in
-                weatherSnapshot = snapshot
-            }
-            .onDisappear {
-                if isTiming, let start = timerStartDate {
-                    brewTimeSeconds = max(0, Int(Date().timeIntervalSince(start)))
-                    isTiming = false
-                    timerStartDate = nil
+                .errorAlert()
+                .onAppear {
+                    if let draft = BrewFlowDraftStore.load(flow) {
+                        pendingDraft = draft
+                        showingResumePrompt = true
+                    } else {
+                        loadLastEntryDefaults()
+                    }
                 }
-                persistDraftIfNeeded()
-            }
+                .onChange(of: shotType) { oldValue, newValue in
+                    if flow == .espresso && oldValue != newValue && !isRestoringDraft {
+                        loadDefaultsForShotType(newValue)
+                    }
+                }
+                .onChange(of: draftAutosaveToken) { _, _ in
+                    persistDraftIfNeeded()
+                }
+                .onReceive(weatherViewModel.$snapshot) { snapshot in
+                    weatherSnapshot = snapshot
+                }
+                .onDisappear {
+                    if isTiming, let start = timerStartDate {
+                        brewTimeSeconds = max(0, Int(Date().timeIntervalSince(start)))
+                        isTiming = false
+                        timerStartDate = nil
+                    }
+                    persistDraftIfNeeded()
+                }
         }
+    }
+
+    @ViewBuilder
+    private var flowStepContent: some View {
+        VStack(spacing: 16) {
+            progressHeader
+            ScrollView {
+                Group {
+                    if let currentStep = safeCurrentStep {
+                        switch currentStep {
+                        case .shotType: questionShotType
+                        case .grinderSetting: questionGrinder
+                        case .grinderTimer: questionGrinderTimer
+                        case .dose: questionDose
+                        case .yield: questionYield
+                        case .time: questionTime
+                        case .preInfusionTime: questionPreInfusionTime
+                        case .brewPressure: questionBrewPressure
+                        case .brewerSelection: questionBrewer
+                        case .bloom: questionBloom
+                        case .totalWater: questionTotalWater
+                        case .waterTemp: questionWaterTemp
+                        case .gear: questionGear
+                        case .notes: questionNotes
+                        case .rating: questionRating
+                        case .weather: questionWeather
+                        case .review: reviewView
+                        }
+                    } else {
+                        reviewView
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .animation(.easeInOut, value: stepIndex)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    /// Deterministic snapshot of fields that belong in the draft (for a single `onChange`).
+    private var draftAutosaveToken: String {
+        [
+            "\(stepIndex)",
+            "\(shotType.rawValue)",
+            String(grinderSetting),
+            String(doseGrams),
+            String(yieldGrams),
+            "\(brewTimeSeconds)",
+            String(grinderTimerSeconds),
+            notes,
+            "\(rating)",
+            selectedBean?.id.uuidString ?? "",
+            selectedGrinder?.id.uuidString ?? "",
+            selectedMachine?.id.uuidString ?? "",
+            selectedBrewer?.id.uuidString ?? "",
+            String(bloomWaterGrams),
+            "\(bloomTimeSeconds)",
+            String(totalWaterGrams),
+            String(waterTemperatureCelsius),
+            "\(preInfusionTimeSeconds)",
+            String(brewPressureBar),
+            weatherSnapshot?.timestamp.timeIntervalSince1970.description ?? ""
+        ].joined(separator: "|")
     }
 
     // MARK: - Draft persistence
