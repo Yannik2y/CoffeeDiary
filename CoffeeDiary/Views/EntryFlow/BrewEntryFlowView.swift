@@ -44,6 +44,11 @@ struct BrewEntryFlowView: View {
     @State private var showingNewBean = false
     @State private var showingNewGrinder = false
     @State private var showingNewMachine = false
+    @State private var showingResumePrompt = false
+    @State private var showingDiscardDraftConfirmation = false
+    @State private var pendingDraft: BrewFlowDraft?
+    @State private var didFinishSaving = false
+    @State private var isRestoringDraft = false
     @StateObject private var weatherViewModel = WeatherCaptureViewModel()
     @State private var weatherSnapshot: WeatherSnapshot?
     
@@ -53,6 +58,14 @@ struct BrewEntryFlowView: View {
     
     init(flow: BrewFlowType) {
         self.flow = flow
+    }
+
+    /// User has moved past the first step — keep a recoverable draft.
+    private var hasProgress: Bool { stepIndex > 0 }
+
+    private func closePreservingDraft() {
+        persistDraftIfNeeded()
+        dismiss()
     }
     
     private func loadLastEntryDefaults() {
@@ -233,136 +246,266 @@ struct BrewEntryFlowView: View {
     }
     
     var body: some View {
+        flowNavigation
+            .confirmationDialog(
+                "Continue unfinished entry?".localized,
+                isPresented: $showingResumePrompt,
+                titleVisibility: .visible
+            ) {
+                Button("Continue".localized) {
+                    if let draft = pendingDraft {
+                        applyDraft(draft)
+                    }
+                    pendingDraft = nil
+                }
+                Button("Start New".localized, role: .destructive) {
+                    BrewFlowDraftStore.clear(flow)
+                    pendingDraft = nil
+                    loadLastEntryDefaults()
+                }
+                Button("Cancel".localized, role: .cancel) {
+                    pendingDraft = nil
+                    dismiss()
+                }
+            } message: {
+                Text("You left an unfinished entry. Continue where you left off?".localized)
+            }
+            .confirmationDialog(
+                "Discard draft?".localized,
+                isPresented: $showingDiscardDraftConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Discard Draft".localized, role: .destructive) {
+                    BrewFlowDraftStore.clear(flow)
+                    didFinishSaving = true
+                    dismiss()
+                }
+                Button("Keep Editing".localized, role: .cancel) {}
+            } message: {
+                Text("Your progress in this flow will be lost.".localized)
+            }
+    }
+
+    @ViewBuilder
+    private var flowNavigation: some View {
         NavigationStack {
-            VStack(spacing: 16) {
-                progressHeader
-                ScrollView {
-                    Group {
-                        if let currentStep = safeCurrentStep {
-                            switch currentStep {
-                            case .shotType: questionShotType
-                            case .grinderSetting: questionGrinder
-                            case .grinderTimer: questionGrinderTimer
-                            case .dose: questionDose
-                            case .yield: questionYield
-                            case .time: questionTime
-                            case .preInfusionTime: questionPreInfusionTime
-                            case .brewPressure: questionBrewPressure
-                            case .brewerSelection: questionBrewer
-                            case .bloom: questionBloom
-                            case .totalWater: questionTotalWater
-                            case .waterTemp: questionWaterTemp
-                            case .gear: questionGear
-                            case .notes: questionNotes
-                            case .rating: questionRating
-                            case .weather: questionWeather
-                            case .review: reviewView
-                            }
-                        } else {
-                            reviewView
+            flowStepContent
+                .padding()
+                .background(AppTheme.subtleBackground)
+                .safeAreaInset(edge: .bottom) {
+                    if !isKeyboardVisible {
+                        controls
+                            .padding(.horizontal)
+                            .padding(.top, 8)
+                            .padding(.bottom, 4)
+                            .background(AppTheme.subtleBackground.ignoresSafeArea(edges: .bottom))
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .duoFoldSafeBottomInset()
+                .duoWideContentPadding()
+                .animation(.easeInOut(duration: 0.2), value: isKeyboardVisible)
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                    isKeyboardVisible = true
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                    isKeyboardVisible = false
+                }
+                .navigationTitle(flow.title)
+                .interactiveDismissDisabled(false)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(hasProgress ? "Close".localized : "Cancel".localized) {
+                            closePreservingDraft()
                         }
                     }
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        if hasProgress || BrewFlowDraftStore.hasDraft(flow) {
+                            Button(role: .destructive) {
+                                showingDiscardDraftConfirmation = true
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .accessibilityLabel("Discard Draft".localized)
+                        }
+                        Button {
+                            showingConfig = true
+                        } label: {
+                            Image(systemName: "gearshape")
+                        }
+                        .accessibilityLabel("Flow settings".localized)
+                    }
+                }
+                .modifier(
+                    BrewFlowDraftChrome(
+                        flow: flow,
+                        showingConfig: $showingConfig,
+                        showingNewBean: $showingNewBean,
+                        showingNewGrinder: $showingNewGrinder,
+                        showingNewMachine: $showingNewMachine,
+                        showingBrewerForm: $showingBrewerForm,
+                        selectedBean: $selectedBean,
+                        selectedGrinder: $selectedGrinder,
+                        selectedMachine: $selectedMachine,
+                        selectedBrewer: $selectedBrewer,
+                        shotType: $shotType,
+                        isRestoringDraft: isRestoringDraft,
+                        onConfigDismissed: {
+                            flowConfig = FlowConfiguration.load()
+                            clampStepIndex()
+                        },
+                        onAppearFlow: {
+                            if let draft = BrewFlowDraftStore.load(flow) {
+                                pendingDraft = draft
+                                showingResumePrompt = true
+                            } else {
+                                loadLastEntryDefaults()
+                            }
+                        },
+                        onShotTypeChange: { oldValue, newValue in
+                            if flow == .espresso && oldValue != newValue && !isRestoringDraft {
+                                loadDefaultsForShotType(newValue)
+                            }
+                        },
+                        onStepIndexChange: persistDraftIfNeeded,
+                        onWeatherSnapshot: { weatherSnapshot = $0 },
+                        onDisappearFlow: {
+                            if isTiming, let start = timerStartDate {
+                                brewTimeSeconds = max(0, Int(Date().timeIntervalSince(start)))
+                                isTiming = false
+                                timerStartDate = nil
+                            }
+                            persistDraftIfNeeded()
+                        },
+                        weatherViewModel: weatherViewModel,
+                        stepIndex: $stepIndex,
+                        modelContext: modelContext
+                    )
+                )
+        }
+    }
+
+    @ViewBuilder
+    private var flowStepContent: some View {
+        VStack(spacing: 16) {
+            progressHeader
+            ScrollView {
+                stepQuestion
                     .frame(maxWidth: .infinity)
                     .animation(.easeInOut, value: stepIndex)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .scrollDismissesKeyboard(.interactively)
             }
-            .padding()
-            .background(AppTheme.subtleBackground)
-            .safeAreaInset(edge: .bottom) {
-                if !isKeyboardVisible {
-                    controls
-                        .padding(.horizontal)
-                        .padding(.top, 8)
-                        .padding(.bottom, 4)
-                        .background(AppTheme.subtleBackground.ignoresSafeArea(edges: .bottom))
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .duoFoldSafeBottomInset()
-            .duoWideContentPadding()
-            .animation(.easeInOut(duration: 0.2), value: isKeyboardVisible)
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                isKeyboardVisible = true
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                isKeyboardVisible = false
-            }
-            .navigationTitle(flow.title)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel".localized) { dismiss() }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showingConfig = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                }
-            }
-            .sheet(isPresented: $showingConfig) {
-                FlowConfigurationView(flowType: flow)
-            }
-            .sheet(isPresented: $showingNewBean) {
-                BeanFormView { bean in
-                    modelContext.insert(bean)
-                    ErrorHandler.save(modelContext, errorMessage: "Failed to save bean. Please try again.".localized) {
-                        selectedBean = bean
-                    }
-                }
-            }
-            .sheet(isPresented: $showingNewGrinder) {
-                GrinderFormView { grinder in
-                    modelContext.insert(grinder)
-                    ErrorHandler.save(modelContext, errorMessage: "Failed to save grinder. Please try again.".localized) {
-                        selectedGrinder = grinder
-                    }
-                }
-            }
-            .sheet(isPresented: $showingNewMachine) {
-                MachineFormView { machine in
-                    modelContext.insert(machine)
-                    ErrorHandler.save(modelContext, errorMessage: "Failed to save machine. Please try again.".localized) {
-                        selectedMachine = machine
-                    }
-                }
-            }
-            .sheet(isPresented: $showingBrewerForm) {
-                BrewerFormView { brewer in
-                    modelContext.insert(brewer)
-                    ErrorHandler.save(modelContext, errorMessage: "Failed to save brewer. Please try again.".localized) {
-                        selectedBrewer = brewer
-                    }
-                }
-            }
-            .onChange(of: showingConfig) { _, isShowing in
-                if !isShowing {
-                    flowConfig = FlowConfiguration.load()
-                    clampStepIndex()
-                }
-            }
-            .errorAlert()
-            .onAppear {
-                loadLastEntryDefaults()
-            }
-            .onChange(of: shotType) { oldValue, newValue in
-                // When shot type changes, load defaults for the new shot type
-                if flow == .espresso && oldValue != newValue {
-                    loadDefaultsForShotType(newValue)
-                }
-            }
-            .onReceive(weatherViewModel.$snapshot) { snapshot in
-                weatherSnapshot = snapshot
-            }
-            .onDisappear {
-                if isTiming, let start = timerStartDate {
-                    brewTimeSeconds = max(0, Int(Date().timeIntervalSince(start)))
-                    isTiming = false
-                }
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .scrollDismissesKeyboard(.interactively)
         }
+    }
+
+    @ViewBuilder
+    private var stepQuestion: some View {
+        if let currentStep = safeCurrentStep {
+            switch currentStep {
+            case .shotType: questionShotType
+            case .grinderSetting: questionGrinder
+            case .grinderTimer: questionGrinderTimer
+            case .dose: questionDose
+            case .yield: questionYield
+            case .time: questionTime
+            case .preInfusionTime: questionPreInfusionTime
+            case .brewPressure: questionBrewPressure
+            case .brewerSelection: questionBrewer
+            case .bloom: questionBloom
+            case .totalWater: questionTotalWater
+            case .waterTemp: questionWaterTemp
+            case .gear: questionGear
+            case .notes: questionNotes
+            case .rating: questionRating
+            case .weather: questionWeather
+            case .review: reviewView
+            }
+        } else {
+            reviewView
+        }
+    }
+
+    // MARK: - Draft persistence
+
+    private func makeDraft() -> BrewFlowDraft {
+        BrewFlowDraft(
+            flow: flow,
+            stepIndex: stepIndex,
+            shotTypeRaw: shotType.rawValue,
+            grinderSetting: grinderSetting,
+            doseGrams: doseGrams,
+            yieldGrams: yieldGrams,
+            brewTimeSeconds: brewTimeSeconds,
+            grinderTimerSeconds: grinderTimerSeconds,
+            notes: notes,
+            rating: rating,
+            beanId: selectedBean?.id,
+            grinderId: selectedGrinder?.id,
+            machineId: selectedMachine?.id,
+            brewerId: selectedBrewer?.id,
+            bloomWaterGrams: bloomWaterGrams,
+            bloomTimeSeconds: bloomTimeSeconds,
+            totalWaterGrams: totalWaterGrams,
+            waterTemperatureCelsius: waterTemperatureCelsius,
+            preInfusionTimeSeconds: preInfusionTimeSeconds,
+            brewPressureBar: brewPressureBar,
+            weatherLocationName: weatherSnapshot?.locationName,
+            weatherTemperatureCelsius: weatherSnapshot?.temperatureCelsius,
+            weatherHumidityPercent: weatherSnapshot?.humidityPercent,
+            weatherCaptureDate: weatherSnapshot?.timestamp,
+            updatedAt: Date()
+        )
+    }
+
+    private func persistDraftIfNeeded() {
+        guard !didFinishSaving, !showingResumePrompt else { return }
+        guard hasProgress else {
+            // Still on step 0 — don't keep an empty draft around.
+            if BrewFlowDraftStore.hasDraft(flow) {
+                BrewFlowDraftStore.clear(flow)
+            }
+            return
+        }
+        BrewFlowDraftStore.save(makeDraft())
+    }
+
+    private func applyDraft(_ draft: BrewFlowDraft) {
+        isRestoringDraft = true
+        defer { isRestoringDraft = false }
+
+        stepIndex = max(0, draft.stepIndex)
+        if let restoredShot = ShotType(rawValue: draft.shotTypeRaw) {
+            shotType = restoredShot
+        }
+        grinderSetting = draft.grinderSetting
+        doseGrams = draft.doseGrams
+        yieldGrams = draft.yieldGrams
+        brewTimeSeconds = draft.brewTimeSeconds
+        grinderTimerSeconds = draft.grinderTimerSeconds
+        notes = draft.notes
+        rating = draft.rating
+        bloomWaterGrams = draft.bloomWaterGrams
+        bloomTimeSeconds = draft.bloomTimeSeconds
+        totalWaterGrams = draft.totalWaterGrams
+        waterTemperatureCelsius = draft.waterTemperatureCelsius
+        preInfusionTimeSeconds = draft.preInfusionTimeSeconds
+        brewPressureBar = draft.brewPressureBar
+        weatherSnapshot = draft.weatherSnapshot
+
+        if let beanId = draft.beanId {
+            selectedBean = beans.first(where: { $0.id == beanId })
+        }
+        if let grinderId = draft.grinderId {
+            selectedGrinder = grinders.first(where: { $0.id == grinderId })
+        }
+        if let machineId = draft.machineId {
+            selectedMachine = machines.first(where: { $0.id == machineId })
+        }
+        if let brewerId = draft.brewerId {
+            selectedBrewer = brewers.first(where: { $0.id == brewerId })
+        }
+        clampStepIndex()
     }
     
     // MARK: - Steps
@@ -1055,7 +1198,9 @@ struct BrewEntryFlowView: View {
         )
         modelContext.insert(entry)
         ErrorHandler.save(modelContext, errorMessage: "Failed to save brew entry. Please try again.".localized) {
-        dismiss()
+            BrewFlowDraftStore.clear(flow)
+            didFinishSaving = true
+            dismiss()
         }
     }
     

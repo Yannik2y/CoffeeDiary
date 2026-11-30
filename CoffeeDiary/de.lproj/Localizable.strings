@@ -528,3 +528,15 @@
 "Capturing your gear photo…" = "Foto deines Equipments wird aufgenommen…";
 "Hold still. Capturing your gear photo." = "Bitte stillhalten. Foto deines Equipments wird aufgenommen.";
 
+// MARK: - Brew entry flow draft
+"Close" = "Schließen";
+"Discard Draft" = "Entwurf verwerfen";
+"Discard draft?" = "Entwurf verwerfen?";
+"Keep Editing" = "Weiter bearbeiten";
+"Your progress in this flow will be lost." = "Dein Fortschritt in diesem Flow geht verloren.";
+"Continue unfinished entry?" = "Unvollständigen Bezug fortsetzen?";
+"Continue" = "Fortsetzen";
+"Start New" = "Neu starten";
+"You left an unfinished entry. Continue where you left off?" = "Du hast einen unvollständigen Bezug. Dort weitermachen, wo du aufgehört hast?";
+"Flow settings" = "Flow-Einstellungen";
+

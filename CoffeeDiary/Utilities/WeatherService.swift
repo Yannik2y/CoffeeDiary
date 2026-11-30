@@ -2,7 +2,7 @@ import Foundation
 import Combine
 import CoreLocation
 
-struct WeatherSnapshot: Equatable {
+struct WeatherSnapshot: Equatable, Codable, Sendable {
     let locationName: String
     let temperatureCelsius: Double
     let humidityPercent: Double
