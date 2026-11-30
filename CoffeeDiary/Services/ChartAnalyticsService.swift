@@ -1,6 +1,6 @@
 import Foundation
 
-enum ChartAnalyticsService {
+nonisolated enum ChartAnalyticsService {
     nonisolated static let rollingWindow = 5
     nonisolated static let espressoReferenceRatio = 2.0
 

@@ -1,1 +1,1 @@
-UI/UX-Optimierungen: flüssigerer Espresso- und Filter-Workflow, stabilere Kamera und Fotos, klarere Coffee Station.
+Flows speichern Entwürfe: unterbrochen weitermachen, ohne Fortschritt zu verlieren.
