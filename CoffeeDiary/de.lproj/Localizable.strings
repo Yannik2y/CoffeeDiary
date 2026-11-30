@@ -528,3 +528,9 @@
 "Capturing your gear photo…" = "Foto deines Equipments wird aufgenommen…";
 "Hold still. Capturing your gear photo." = "Bitte stillhalten. Foto deines Equipments wird aufgenommen.";
 
+// MARK: - Brew entry flow dismiss safety
+"Discard brew entry?" = "Bezug verwerfen?";
+"Discard" = "Verwerfen";
+"Keep Editing" = "Weiter bearbeiten";
+"Your progress in this flow will be lost." = "Dein Fortschritt in diesem Flow geht verloren.";
+

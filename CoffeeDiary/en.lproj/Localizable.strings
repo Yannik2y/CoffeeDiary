@@ -226,3 +226,9 @@
 "Capturing your gear photo…" = "Capturing your gear photo…";
 "Hold still. Capturing your gear photo." = "Hold still. Capturing your gear photo.";
 
+/* Brew entry flow dismiss safety */
+"Discard brew entry?" = "Discard brew entry?";
+"Discard" = "Discard";
+"Keep Editing" = "Keep Editing";
+"Your progress in this flow will be lost." = "Your progress in this flow will be lost.";
+

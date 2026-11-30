@@ -44,6 +44,7 @@ struct BrewEntryFlowView: View {
     @State private var showingNewBean = false
     @State private var showingNewGrinder = false
     @State private var showingNewMachine = false
+    @State private var showingDiscardConfirmation = false
     @StateObject private var weatherViewModel = WeatherCaptureViewModel()
     @State private var weatherSnapshot: WeatherSnapshot?
     
@@ -53,6 +54,17 @@ struct BrewEntryFlowView: View {
     
     init(flow: BrewFlowType) {
         self.flow = flow
+    }
+
+    /// User has moved past the first step — discard should confirm.
+    private var hasProgress: Bool { stepIndex > 0 }
+
+    private func requestDismiss() {
+        if hasProgress {
+            showingDiscardConfirmation = true
+        } else {
+            dismiss()
+        }
     }
     
     private func loadLastEntryDefaults() {
@@ -290,9 +302,11 @@ struct BrewEntryFlowView: View {
                 isKeyboardVisible = false
             }
             .navigationTitle(flow.title)
+            // Prevent accidental dismiss by tapping the dimmed area (common on iPad) or swiping.
+            .interactiveDismissDisabled(true)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel".localized) { dismiss() }
+                    Button("Cancel".localized) { requestDismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -301,6 +315,16 @@ struct BrewEntryFlowView: View {
                         Image(systemName: "gearshape")
                     }
                 }
+            }
+            .confirmationDialog(
+                "Discard brew entry?".localized,
+                isPresented: $showingDiscardConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Discard".localized, role: .destructive) { dismiss() }
+                Button("Keep Editing".localized, role: .cancel) {}
+            } message: {
+                Text("Your progress in this flow will be lost.".localized)
             }
             .sheet(isPresented: $showingConfig) {
                 FlowConfigurationView(flowType: flow)
