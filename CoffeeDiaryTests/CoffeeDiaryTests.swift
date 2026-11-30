@@ -658,6 +658,56 @@ struct GeneratedCoffeeNameTests {
     }
 }
 
+struct BrewFlowDraftStoreTests {
+    @Test func savesLoadsAndClearsPerFlow() {
+        BrewFlowDraftStore.clear(.espresso)
+        BrewFlowDraftStore.clear(.filter)
+        defer {
+            BrewFlowDraftStore.clear(.espresso)
+            BrewFlowDraftStore.clear(.filter)
+        }
+
+        let draft = BrewFlowDraft(
+            flow: .espresso,
+            stepIndex: 3,
+            shotTypeRaw: ShotType.double.rawValue,
+            grinderSetting: 2.5,
+            doseGrams: 18,
+            yieldGrams: 36,
+            brewTimeSeconds: 28,
+            grinderTimerSeconds: 4,
+            notes: "sweet",
+            rating: 4,
+            beanId: UUID(),
+            grinderId: nil,
+            machineId: nil,
+            brewerId: nil,
+            bloomWaterGrams: 0,
+            bloomTimeSeconds: 0,
+            totalWaterGrams: 0,
+            waterTemperatureCelsius: 0,
+            preInfusionTimeSeconds: 2,
+            brewPressureBar: 9,
+            weatherLocationName: nil,
+            weatherTemperatureCelsius: nil,
+            weatherHumidityPercent: nil,
+            weatherCaptureDate: nil,
+            updatedAt: Date()
+        )
+        BrewFlowDraftStore.save(draft)
+
+        #expect(BrewFlowDraftStore.hasDraft(.espresso))
+        #expect(!BrewFlowDraftStore.hasDraft(.filter))
+        let loaded = BrewFlowDraftStore.load(.espresso)
+        #expect(loaded?.stepIndex == 3)
+        #expect(loaded?.notes == "sweet")
+        #expect(loaded?.preInfusionTimeSeconds == 2)
+
+        BrewFlowDraftStore.clear(.espresso)
+        #expect(!BrewFlowDraftStore.hasDraft(.espresso))
+    }
+}
+
 struct DuoHingeStateTests {
     @Test func fullyOpenPrefersWideLayout() {
         #expect(DuoHingeState(status: .fullyOpen, angleDegrees: 180).prefersWideLayout)

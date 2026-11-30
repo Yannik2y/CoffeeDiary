@@ -226,9 +226,15 @@
 "Capturing your gear photo…" = "Capturing your gear photo…";
 "Hold still. Capturing your gear photo." = "Hold still. Capturing your gear photo.";
 
-/* Brew entry flow dismiss safety */
-"Discard brew entry?" = "Discard brew entry?";
-"Discard" = "Discard";
+/* Brew entry flow draft */
+"Close" = "Close";
+"Discard Draft" = "Discard Draft";
+"Discard draft?" = "Discard draft?";
 "Keep Editing" = "Keep Editing";
 "Your progress in this flow will be lost." = "Your progress in this flow will be lost.";
+"Continue unfinished entry?" = "Continue unfinished entry?";
+"Continue" = "Continue";
+"Start New" = "Start New";
+"You left an unfinished entry. Continue where you left off?" = "You left an unfinished entry. Continue where you left off?";
+"Flow settings" = "Flow settings";
 
